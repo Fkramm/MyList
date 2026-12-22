@@ -8,10 +8,12 @@
 /* 1. CONFIGURAÇÕES */
 
 const STORAGE_KEY = "pinkshelf_collection";
+const THEME_KEY = "pinkshelf_theme";
 
 let collection = loadCollection();
 let searchResults = [];
 let activeType = "all";
+let openLevel = null;
 
 
 /* 2. ELEMENTOS */
@@ -35,7 +37,9 @@ function openFormModal(content) {
 
 function closeFormModal() {
     formModal.classList.remove("active");
-    document.body.style.overflow = "";
+    document.body.style.overflow = document.getElementById("detailsModal").classList.contains("active")
+        ? "hidden"
+        : "";
 }
 
 formModalClose.addEventListener("click", closeFormModal);
@@ -55,22 +59,33 @@ function loadCollection() {
 
         if (!Array.isArray(data)) return [];
 
-        return data.map(item => ({
-            ...item,
-            id: item.id || crypto.randomUUID(),
-            favorite: Boolean(item.favorite),
-            personalRating: item.personalRating ?? null,
-            level: item.level || 1,
-            current: Number(item.current) || 0,
-            status: item.status || "want",
-            link: item.link || "",
-            history: Array.isArray(item.history) ? item.history : []
-        }));
+        return data.map(normalizeCollectionItem);
 
     } catch (error) {
         console.error("Erro ao carregar coleção:", error);
         return [];
     }
+}
+
+function normalizeCollectionItem(item) {
+    const total = item.total === null || item.total === "" || item.total === undefined
+        ? null
+        : Number(item.total);
+
+    return {
+        ...item,
+        id: item.id || crypto.randomUUID(),
+        favorite: Boolean(item.favorite),
+        personalRating: item.personalRating ?? null,
+        level: item.level || 1,
+        current: Number(item.current) || 0,
+        total: Number.isInteger(total) && total > 0 ? total : null,
+        status: item.status || "want",
+        link: item.link || "",
+        image: item.image || "",
+        synopsis: item.synopsis || "",
+        history: Array.isArray(item.history) ? item.history : []
+    };
 }
 
 
@@ -654,16 +669,6 @@ function normalizeAniListItem(item, shelfType) {
 }
 
 
-/* IDENTIFICAR TIPO DE MANGÁ */
-
-function detectMangaType(item) {
-    const type = (item.type || "").toLowerCase();
-
-    if (type.includes("manhwa")) return "manhwa";
-
-    return "manga";
-}
-
 /* 9. MOSTRAR RESULTADOS DA API */
 
 function renderSearchResults() {
@@ -840,7 +845,7 @@ function createItemCard(item) {
         : "";
 
     return `
-        <article class="anime-card" data-id="${item.id}">
+        <article class="anime-card" data-id="${escapeHTML(item.id)}">
 
             <img
                 class="anime-cover"
@@ -868,7 +873,7 @@ function createItemCard(item) {
                     ${ownRating}
                 </div>
 
-                <span class="level-badge">
+                <span class="level-badge level-${item.level}">
                     Nível ${item.level}
                 </span>
 
@@ -879,7 +884,7 @@ function createItemCard(item) {
                     <button
                         class="icon-button"
                         data-action="advance"
-                        data-id="${item.id}"
+                        data-id="${escapeHTML(item.id)}"
                         title="Avançar ${item.type === "anime" ? "episódio" : "capítulo"}"
                     >
                         <i class="fa-solid fa-plus"></i>
@@ -888,7 +893,7 @@ function createItemCard(item) {
                     <button
                         class="icon-button ${item.favorite ? "favorite" : ""}"
                         data-action="favorite"
-                        data-id="${item.id}"
+                        data-id="${escapeHTML(item.id)}"
                         title="Favoritar"
                     >
                         <i class="fa-${item.favorite ? "solid" : "regular"} fa-heart"></i>
@@ -897,8 +902,9 @@ function createItemCard(item) {
                     <button
                         class="icon-button"
                         data-action="rating"
-                        data-id="${item.id}"
-                        title="Minha avaliação"
+                        data-id="${escapeHTML(item.id)}"
+                        aria-label="${item.personalRating !== null ? "Alterar minha nota" : "Dar minha nota"}"
+                        title="${item.personalRating !== null ? "Alterar minha nota" : "Dar minha nota"}"
                     >
                         <i class="fa-solid fa-star"></i>
                     </button>
@@ -906,7 +912,7 @@ function createItemCard(item) {
                     <button
                         class="icon-button"
                         data-action="edit"
-                        data-id="${item.id}"
+                        data-id="${escapeHTML(item.id)}"
                         title="Editar"
                     >
                         <i class="fa-solid fa-pen"></i>
@@ -915,7 +921,7 @@ function createItemCard(item) {
                     <button
                         class="icon-button"
                         data-action="details"
-                        data-id="${item.id}"
+                        data-id="${escapeHTML(item.id)}"
                         title="Detalhes"
                     >
                         <i class="fa-solid fa-eye"></i>
@@ -924,7 +930,7 @@ function createItemCard(item) {
                     <button
                         class="icon-button"
                         data-action="level"
-                        data-id="${item.id}"
+                        data-id="${escapeHTML(item.id)}"
                         title="Alterar nível"
                     >
                         <i class="fa-solid fa-layer-group"></i>
@@ -1202,7 +1208,7 @@ function rateItem(id) {
     if (!item) return;
 
     const options = Array.from({ length: 11 }, (_, value) => `
-        <button type="button" class="rating-option ${item.personalRating === value ? "selected" : ""}" data-rating="${value}">
+        <button type="button" class="rating-option ${item.personalRating === value ? "selected" : ""}" data-rating="${value}" aria-label="Nota ${value} de 10" aria-pressed="${item.personalRating === value}">
             ${value}
         </button>
     `).join("");
@@ -1222,8 +1228,15 @@ function rateItem(id) {
             item.personalRating = Number(button.dataset.rating);
             saveCollection();
             renderAll();
-            document.querySelectorAll("[data-rating]").forEach(option => option.classList.remove("selected"));
+            if (document.getElementById("detailsModal").classList.contains("active")) {
+                openDetails(id);
+            }
+            document.querySelectorAll("[data-rating]").forEach(option => {
+                option.classList.remove("selected");
+                option.setAttribute("aria-pressed", "false");
+            });
             button.classList.add("selected");
+            button.setAttribute("aria-pressed", "true");
             showToast("Avaliação atualizada! ♡", "success");
         });
     });
@@ -1233,6 +1246,9 @@ function rateItem(id) {
         saveCollection();
         renderAll();
         closeFormModal();
+        if (document.getElementById("detailsModal").classList.contains("active")) {
+            openDetails(id);
+        }
         showToast("Avaliação removida.", "info");
     });
 
@@ -1404,16 +1420,14 @@ function editItem(id) {
             return;
         }
 
-        if (item.total !== null && item.current >= item.total) {
-              item.status = "completed";
-        }
-
         item.current = current;
         item.total = total;
         item.link = link;
         item.image = image;
         item.type = type;
-        item.status = status;
+        item.status = status === "reading" && total !== null && current >= total
+            ? "completed"
+            : status;
         item.updatedAt = new Date().toISOString();
 
         saveCollection();
@@ -1502,13 +1516,21 @@ function openDetails(id) {
             </p>
         </div>
 
+        <section class="detail-rating" aria-label="Minha avaliação">
+            <div>
+                <h3>Minha nota</h3>
+                <p>${item.personalRating !== null ? `${item.personalRating}/10` : "Ainda não avaliada"}</p>
+            </div>
+
+            <button class="primary-button" data-action="rating" data-id="${escapeHTML(item.id)}">
+                <i class="fa-solid fa-star" aria-hidden="true"></i>
+                ${item.personalRating !== null ? "Alterar minha nota" : "Dar minha nota"}
+            </button>
+        </section>
+
         <div style="margin-top: 20px;">
             <p style="font-size: 12px; margin-bottom: 8px;">
                 Nota original: ${item.originalRating ?? "Não disponível"}
-            </p>
-
-            <p style="font-size: 12px; margin-bottom: 8px;">
-                Minha nota: ${item.personalRating ?? "Ainda não avaliada"}
             </p>
 
             <p style="font-size: 12px;">
@@ -1529,15 +1551,15 @@ function openDetails(id) {
 
         <div style="margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px;">
 
-            <button class="primary-button" data-action="advance" data-id="${item.id}">
+            <button class="primary-button" data-action="advance" data-id="${escapeHTML(item.id)}">
                 +1 ${item.type === "anime" ? "episódio" : "capítulo"}
             </button>
 
-            <button class="primary-button" data-action="edit" data-id="${item.id}">
+            <button class="primary-button" data-action="edit" data-id="${escapeHTML(item.id)}">
                 Editar
             </button>
 
-            <button class="danger-button" data-action="delete" data-id="${item.id}">
+            <button class="danger-button" data-action="delete" data-id="${escapeHTML(item.id)}">
                 Excluir
             </button>
 
@@ -1687,14 +1709,20 @@ function renderLevels() {
     document.getElementById("levelItems").innerHTML =
         levels.map(level => {
             const items = collection.filter(item => item.level === level);
+            const isOpen = openLevel === level;
 
             return `
-                <div class="level-card">
-                    <h3>♡ Nível ${level}</h3>
+                <div class="level-card ${isOpen ? "open" : ""}" data-level-card="${level}">
+                    <button class="level-toggle" type="button" data-level-toggle="${level}"
+                        aria-expanded="${isOpen}" aria-controls="levelContent${level}">
+                        <span>
+                            <span class="level-name">♡ Nível ${level}</span>
+                            <span class="level-count">${items.length} ${items.length === 1 ? "obra" : "obras"}</span>
+                        </span>
+                        <i class="fas fa-chevron-down level-chevron" aria-hidden="true"></i>
+                    </button>
 
-                    <p>${items.length} obras</p>
-
-                    <div class="library-grid" style="margin-top: 15px;">
+                    <div class="level-content" id="levelContent${level}">
                         ${items.length
                             ? items.map(createItemCard).join("")
                             : `<p style="font-size: 11px; color: var(--text-muted);">Nenhuma obra neste nível.</p>`
@@ -1703,6 +1731,14 @@ function renderLevels() {
                 </div>
             `;
         }).join("");
+
+    document.querySelectorAll("[data-level-toggle]").forEach(button => {
+        button.addEventListener("click", () => {
+            const level = Number(button.dataset.levelToggle);
+            openLevel = openLevel === level ? null : level;
+            renderLevels();
+        });
+    });
 }
 
 
@@ -1760,17 +1796,7 @@ document.getElementById("importBackup").addEventListener("change", event => {
                 "Importar este backup substituirá sua coleção atual.",
                 { confirmText: "Importar", danger: true },
                 () => {
-                    const normalized = imported.map(item => ({
-                        ...item,
-                        id: crypto.randomUUID(),
-                        favorite: Boolean(item.favorite),
-                        personalRating: item.personalRating ?? null,
-                        level: item.level || 1,
-                        current: Number(item.current) || 0,
-                        status: item.status || "want",
-                        link: item.link || "",
-                        history: Array.isArray(item.history) ? item.history : []
-                    }));
+                    const normalized = imported.map(normalizeCollectionItem);
 
                     collection = normalized;
                     saveCollection();
@@ -1821,7 +1847,14 @@ document.getElementById("darkMode").addEventListener("change", event => {
     const lightMode = !event.target.checked;
 
     document.body.classList.toggle("light-mode", lightMode);
+    localStorage.setItem(THEME_KEY, lightMode ? "light" : "dark");
 });
+
+const savedTheme = localStorage.getItem(THEME_KEY);
+const useLightTheme = savedTheme === "light";
+
+document.body.classList.toggle("light-mode", useLightTheme);
+document.getElementById("darkMode").checked = !useLightTheme;
 
 
 /* 28. AÇÕES DOS CARDS */
@@ -1895,8 +1928,6 @@ function emptyMessage(title, description, icon) {
 
 function initializePinkShelf() {
     renderAll();
-
-    console.log("♡ PinkShelf iniciado com sucesso!");
 }
 
 initializePinkShelf();
