@@ -1,0 +1,654 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#17151B">
+    <meta name="description" content="Sua biblioteca pessoal de mangás, animes e manhwas.">
+
+    <title>PinkShelf ♡ Minha Biblioteca</title>
+
+    <!-- Fontes -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Ícones -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+    <!-- CSS -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+    <!-- MENU LATERAL -->
+    <div class="menu-overlay" id="menuOverlay"></div>
+
+    <aside class="sidebar" id="sidebar">
+
+        <div class="sidebar-header">
+            <h2>PinkShelf <span>♡</span></h2>
+            <button class="close-menu" id="closeMenu">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <div class="sidebar-profile">
+            <div class="profile-avatar">
+                <i class="fa-solid fa-heart"></i>
+            </div>
+
+            <div>
+                <h3>Minha biblioteca</h3>
+                <p>Um mundo de histórias ♡</p>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+
+            <p class="nav-category">MENU PRINCIPAL</p>
+
+            <a href="#" class="nav-link active" data-page="home">
+                <i class="fa-solid fa-house"></i>
+                <span>Início</span>
+            </a>
+
+            <a href="#" class="nav-link" data-page="library">
+                <i class="fa-solid fa-book-open"></i>
+                <span>Minha coleção</span>
+            </a>
+
+            <a href="#" class="nav-link" data-page="favorites">
+                <i class="fa-solid fa-heart"></i>
+                <span>Favoritos</span>
+            </a>
+
+            <a href="#" class="nav-link" data-page="statistics">
+                <i class="fa-solid fa-chart-pie"></i>
+                <span>Estatísticas</span>
+            </a>
+
+            <div class="sidebar-divider"></div>
+
+            <p class="nav-category">ORGANIZAÇÃO</p>
+
+            <a href="#" class="nav-link" data-page="levels">
+                <i class="fa-solid fa-layer-group"></i>
+                <span>Meus níveis</span>
+            </a>
+
+            <a href="#" class="nav-link" data-page="history">
+                <i class="fa-solid fa-clock-rotate-left"></i>
+                <span>Histórico</span>
+            </a>
+
+            <div class="sidebar-divider"></div>
+
+            <p class="nav-category">OUTROS</p>
+
+            <a href="#" class="nav-link" data-page="backup">
+                <i class="fa-solid fa-cloud-arrow-down"></i>
+                <span>Backup</span>
+            </a>
+
+            <a href="#" class="nav-link" data-page="settings">
+                <i class="fa-solid fa-gear"></i>
+                <span>Configurações</span>
+            </a>
+
+        </nav>
+
+        <div class="sidebar-footer">
+            <p>Feito com amor ♡</p>
+            <span>PinkShelf © 2026</span>
+        </div>
+
+    </aside>
+
+
+    <!-- CONTEÚDO PRINCIPAL -->
+    <main class="main-content">
+
+        <!-- CABEÇALHO -->
+        <header class="top-header">
+
+            <button class="menu-button" id="openMenu" aria-label="Abrir menu">
+                <i class="fa-solid fa-bars"></i>
+            </button>
+
+            <div class="header-logo">
+                PinkShelf <span>♡</span>
+            </div>
+
+            <button class="header-search" id="searchButton" aria-label="Buscar">
+                <i class="fa-solid fa-magnifying-glass"></i>
+            </button>
+
+        </header>
+
+
+        <!-- PÁGINA INICIAL -->
+        <section class="page active" id="home">
+
+            <div class="welcome-section">
+                <p class="welcome-subtitle">SEU CANTINHO PARTICULAR ♡</p>
+
+                <h1>Olá, seja bem-vinda!</h1>
+
+                <p class="welcome-description">
+                    Suas histórias favoritas estão todas aqui.
+                </p>
+            </div>
+
+
+            <!-- ESTATÍSTICAS -->
+            <div class="statistics-grid">
+
+                <div class="stat-card">
+                    <div class="stat-icon">
+                        <i class="fa-solid fa-book"></i>
+                    </div>
+
+                    <div>
+                        <span class="stat-number" id="totalItems">0</span>
+                        <p>Obras salvas</p>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </div>
+
+                    <div>
+                        <span class="stat-number" id="completedItems">0</span>
+                        <p>Concluídas</p>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon">
+                        <i class="fa-solid fa-book-open"></i>
+                    </div>
+
+                    <div>
+                        <span class="stat-number" id="readingItems">0</span>
+                        <p>Em andamento</p>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon">
+                        <i class="fa-solid fa-heart"></i>
+                    </div>
+
+                    <div>
+                        <span class="stat-number" id="favoriteCount">0</span>
+                        <p>Favoritos</p>
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- ADICIONAR OBRA -->
+            <section class="add-section">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Adicionar à coleção</h2>
+                        <p>Encontre sua próxima história favorita.</p>
+                    </div>
+
+                    <i class="fa-solid fa-sparkles"></i>
+                </div>
+
+                <div class="search-container">
+
+                    <div class="search-input-wrapper">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+
+                        <input
+                            type="text"
+                            id="animeSearch"
+                            placeholder="Digite o nome da obra..."
+                        >
+                    </div>
+
+                    <button class="primary-button" id="searchAnime">
+                        Buscar
+                    </button>
+
+                </div>
+
+                <div id="searchResults" class="search-results"></div>
+
+                                <div class="manual-add-wrapper">
+                    <p>Não encontrou sua obra?</p>
+
+                    <button class="primary-button" id="openManualForm">
+                        <i class="fa-solid fa-pen-to-square"></i>
+                        Adicionar manualmente
+                    </button>
+                </div>
+
+            </section>
+
+
+            <!-- RECENTES -->
+            <section class="recent-section">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Adicionados recentemente</h2>
+                        <p>Suas últimas descobertas ♡</p>
+                    </div>
+
+                    <button class="text-button" data-page="library">
+                        Ver todos <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+
+                <div class="items-container" id="recentItems">
+
+                    <div class="empty-state">
+                        <i class="fa-solid fa-book-open"></i>
+
+                        <h3>Sua coleção está vazia!</h3>
+
+                        <p>
+                            Que tal adicionar sua primeira obra?
+                            Ela aparecerá aqui.
+                        </p>
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- CONTINUAR LENDO -->
+            <section class="continue-section">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Continue de onde parou</h2>
+                        <p>Suas histórias em andamento.</p>
+                    </div>
+                </div>
+
+                <div class="items-container" id="continueItems">
+
+                    <div class="empty-state">
+                        <i class="fa-solid fa-bookmark"></i>
+
+                        <p>
+                            Nenhuma obra em andamento por enquanto.
+                        </p>
+                    </div>
+
+                </div>
+
+            </section>
+
+        </section>
+
+
+        <!-- MINHA COLEÇÃO -->
+        <section class="page" id="library">
+
+            <div class="page-heading">
+                <p class="welcome-subtitle">SEU ACERVO ♡</p>
+                <h1>Minha coleção</h1>
+                <p>Todas as suas histórias em um só lugar.</p>
+            </div>
+
+            <!-- FILTROS -->
+            <div class="filters-container">
+
+                <div class="filter-types" id="typeFilters">
+
+                    <button class="filter-button active" data-type="all">
+                        Todos
+                    </button>
+
+                    <button class="filter-button" data-type="manga">
+                        Mangás
+                    </button>
+
+                    <button class="filter-button" data-type="anime">
+                        Animes
+                    </button>
+
+                    <button class="filter-button" data-type="manhwa">
+                        Manhwas
+                    </button>
+
+                </div>
+
+                <div class="filter-options">
+
+                    <select id="statusFilter">
+                        <option value="all">Todos os status</option>
+                        <option value="want">Quero começar</option>
+                        <option value="reading">Em andamento</option>
+                        <option value="paused">Pausado</option>
+                        <option value="completed">Concluído</option>
+                        <option value="dropped">Abandonado</option>
+                    </select>
+
+                    <select id="levelFilter">
+                        <option value="all">Todos os níveis</option>
+                        <option value="1">Nível 1</option>
+                        <option value="2">Nível 2</option>
+                        <option value="3">Nível 3</option>
+                    </select>
+
+                    <select id="sortFilter">
+                        <option value="recent">Mais recentes</option>
+                        <option value="name">Nome</option>
+                        <option value="rating">Maior avaliação</option>
+                    </select>
+
+                </div>
+
+            </div>
+
+            <div class="library-grid" id="libraryItems">
+
+                <div class="empty-state">
+                    <i class="fa-solid fa-books"></i>
+                    <h3>Nenhuma obra encontrada</h3>
+                    <p>Adicione obras para preencher sua coleção.</p>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- FAVORITOS -->
+        <section class="page" id="favorites">
+
+            <div class="page-heading">
+                <p class="welcome-subtitle">SEUS QUERIDINHOS ♡</p>
+                <h1>Favoritos</h1>
+                <p>Aquelas histórias que conquistaram seu coração.</p>
+            </div>
+
+            <div class="library-grid" id="favoriteGrid">
+
+                <div class="empty-state">
+                    <i class="fa-solid fa-heart"></i>
+                    <h3>Nenhum favorito ainda</h3>
+                    <p>Suas obras favoritas aparecerão aqui.</p>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- ESTATÍSTICAS -->
+        <section class="page" id="statistics">
+
+            <div class="page-heading">
+                <p class="welcome-subtitle">SEU PROGRESSO ♡</p>
+                <h1>Estatísticas</h1>
+                <p>Veja como sua coleção está crescendo.</p>
+            </div>
+
+            <div class="stats-details">
+
+                <div class="detail-card">
+                    <h3>Obras concluídas</h3>
+                    <span id="statsCompleted">0</span>
+                </div>
+
+                <div class="detail-card">
+                    <h3>Capítulos lidos</h3>
+                    <span id="statsChapters">0</span>
+                </div>
+
+                <div class="detail-card">
+                    <h3>Minha avaliação média</h3>
+                    <span id="statsRating">0.0</span>
+                </div>
+
+            </div>
+
+            <div class="statistics-chart" id="statisticsChart">
+                <h3>Minha coleção por tipo</h3>
+                <div id="typeStatistics"></div>
+            </div>
+
+        </section>
+
+
+        <!-- NÍVEIS -->
+        <section class="page" id="levels">
+
+            <div class="page-heading">
+                <p class="welcome-subtitle">ORGANIZAÇÃO ♡</p>
+                <h1>Meus níveis</h1>
+                <p>Organize suas obras por prioridade.</p>
+            </div>
+
+            <div class="level-container" id="levelItems"></div>
+
+        </section>
+
+
+        <!-- HISTÓRICO -->
+        <section class="page" id="history">
+
+            <div class="page-heading">
+                <p class="welcome-subtitle">SUAS AVENTURAS ♡</p>
+                <h1>Histórico</h1>
+                <p>Acompanhe sua jornada pelas histórias.</p>
+            </div>
+
+            <div class="history-container" id="historyItems">
+
+                <div class="empty-state">
+                    <i class="fa-solid fa-clock-rotate-left"></i>
+                    <p>Seu histórico aparecerá aqui.</p>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- BACKUP -->
+        <section class="page" id="backup">
+
+            <div class="page-heading">
+                <p class="welcome-subtitle">SEUS DADOS ♡</p>
+                <h1>Backup</h1>
+                <p>Mantenha sua coleção sempre protegida.</p>
+            </div>
+
+            <div class="backup-card">
+
+                <i class="fa-solid fa-cloud-arrow-down"></i>
+
+                <h2>Exportar coleção</h2>
+
+                <p>
+                    Salve todas as suas obras e informações
+                    em um arquivo JSON.
+                </p>
+
+                <button class="primary-button" id="exportBackup">
+                    <i class="fa-solid fa-download"></i>
+                    Exportar backup
+                </button>
+
+            </div>
+
+            <div class="backup-card">
+
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+
+                <h2>Importar coleção</h2>
+
+                <p>
+                    Restaure seus dados utilizando um
+                    backup salvo anteriormente.
+                </p>
+
+                <label for="importBackup" class="primary-button">
+                    <i class="fa-solid fa-upload"></i>
+                    Selecionar arquivo
+                </label>
+
+                <input
+                    type="file"
+                    id="importBackup"
+                    accept=".json,application/json"
+                    hidden
+                >
+
+            </div>
+
+            <div class="danger-zone">
+
+                <h3>Zona de perigo</h3>
+
+                <p>
+                    Esta opção apaga permanentemente os dados
+                    armazenados neste navegador.
+                </p>
+
+                <button class="danger-button" id="clearAll">
+                    <i class="fa-solid fa-trash"></i>
+                    Limpar coleção
+                </button>
+
+            </div>
+
+        </section>
+
+
+        <!-- CONFIGURAÇÕES -->
+        <section class="page" id="settings">
+
+            <div class="page-heading">
+                <p class="welcome-subtitle">PERSONALIZE ♡</p>
+                <h1>Configurações</h1>
+                <p>Seu cantinho, suas regras.</p>
+            </div>
+
+            <div class="settings-card">
+
+                <h3>Aparência</h3>
+
+                <div class="setting-item">
+                    <div>
+                        <strong>Tema escuro</strong>
+                        <p>Uma interface confortável para os olhos.</p>
+                    </div>
+
+                    <input type="checkbox" id="darkMode" checked>
+                </div>
+
+            </div>
+
+            <div class="settings-card">
+
+                <h3>Dados</h3>
+
+                <div class="setting-item">
+                    <div>
+                        <strong>Armazenamento</strong>
+                        <p>Seus dados ficam salvos neste dispositivo.</p>
+                    </div>
+
+                    <i class="fa-solid fa-database"></i>
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+
+    <!-- NAVEGAÇÃO INFERIOR -->
+    <nav class="bottom-navigation">
+
+        <button class="bottom-nav-item active" data-page="home">
+            <i class="fa-solid fa-house"></i>
+            <span>Início</span>
+        </button>
+
+        <button class="bottom-nav-item" data-page="library">
+            <i class="fa-solid fa-book-open"></i>
+            <span>Coleção</span>
+        </button>
+
+        <button class="bottom-nav-add" id="bottomAdd">
+            <i class="fa-solid fa-plus"></i>
+        </button>
+
+        <button class="bottom-nav-item" data-page="favorites">
+            <i class="fa-solid fa-heart"></i>
+            <span>Favoritos</span>
+        </button>
+
+        <button class="bottom-nav-item" data-page="statistics">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>Dados</span>
+        </button>
+
+    </nav>
+
+
+    <!-- MODAL DE DETALHES DA OBRA -->
+    <div class="modal-overlay" id="detailsModal">
+
+        <div class="modal-content">
+
+            <button class="modal-close" id="closeDetails">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <div id="detailsContent">
+                <!-- Conteúdo preenchido pelo JavaScript -->
+            </div>
+
+        </div>
+
+    </div>
+
+        <!-- MODAL DE INTERAÇÕES -->
+    <div class="modal-overlay" id="formModal">
+
+        <div class="modal-content form-modal-content">
+
+            <button class="modal-close" id="formModalClose">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+
+            <div id="formModalContent">
+                <!-- Conteúdo preenchido pelo JavaScript -->
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- NOTIFICACOES -->
+    <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- JAVASCRIPT -->
+    <script src="js/script.js"></script>
+
+</body>
+</html>
