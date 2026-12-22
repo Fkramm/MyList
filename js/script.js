@@ -14,6 +14,7 @@ let collection = loadCollection();
 let searchResults = [];
 let activeType = "all";
 let openLevel = null;
+let hideLeveledItems = true;
 
 
 /* 2. ELEMENTOS */
@@ -68,6 +69,9 @@ function loadCollection() {
 }
 
 function normalizeCollectionItem(item) {
+    const level = [1, 2, 3].includes(Number(item.level))
+        ? Number(item.level)
+        : 1;
     const total = item.total === null || item.total === "" || item.total === undefined
         ? null
         : Number(item.total);
@@ -77,7 +81,8 @@ function normalizeCollectionItem(item) {
         id: item.id || crypto.randomUUID(),
         favorite: Boolean(item.favorite),
         personalRating: item.personalRating ?? null,
-        level: item.level || 1,
+        level,
+        hasLevel: typeof item.hasLevel === "boolean" ? item.hasLevel : level > 1,
         current: Number(item.current) || 0,
         total: Number.isInteger(total) && total > 0 ? total : null,
         status: item.status || "want",
@@ -114,6 +119,12 @@ function formatDate(date = new Date()) {
 
 function getItem(id) {
     return collection.find(item => item.id === id);
+}
+
+function getVisibleItems(items = collection) {
+    return hideLeveledItems
+        ? items.filter(item => !item.hasLevel)
+        : items;
 }
 
 
@@ -276,6 +287,27 @@ function closeMenu() {
 document.getElementById("openMenu").addEventListener("click", openMenu);
 document.getElementById("closeMenu").addEventListener("click", closeMenu);
 menuOverlay.addEventListener("click", closeMenu);
+
+const levelVisibilityToggle = document.getElementById("levelVisibilityToggle");
+
+function updateLevelVisibilityToggle() {
+    const actionLabel = hideLeveledItems
+        ? "Mostrar obras com nível"
+        : "Ocultar obras com nível";
+
+    levelVisibilityToggle.setAttribute("aria-pressed", String(hideLeveledItems));
+    levelVisibilityToggle.setAttribute("aria-label", actionLabel);
+    levelVisibilityToggle.title = actionLabel;
+    levelVisibilityToggle.innerHTML = `<i class="fa-solid ${hideLeveledItems ? "fa-eye-slash" : "fa-eye"}" aria-hidden="true"></i>`;
+}
+
+levelVisibilityToggle.addEventListener("click", () => {
+    hideLeveledItems = !hideLeveledItems;
+    updateLevelVisibilityToggle();
+    renderAll();
+});
+
+updateLevelVisibilityToggle();
 
 
 /* 7. BOTÕES DE BUSCA E ADIÇÃO */
@@ -471,6 +503,7 @@ function openManualForm() {
             favorite: false,
             personalRating: null,
             level: 1,
+            hasLevel: false,
             status: "want",
             link,
             createdAt: new Date().toISOString(),
@@ -769,6 +802,7 @@ function addItem(index) {
         favorite: false,
         personalRating: null,
         level: 1,
+        hasLevel: false,
 
         status: "want",
         link: "",
@@ -873,9 +907,11 @@ function createItemCard(item) {
                     ${ownRating}
                 </div>
 
-                <span class="level-badge level-${item.level}">
-                    Nível ${item.level}
-                </span>
+                ${item.hasLevel ? `
+                    <span class="level-badge level-${item.level}">
+                        Nível ${item.level}
+                    </span>
+                ` : ""}
 
                 ${progressHTML}
 
@@ -927,15 +963,6 @@ function createItemCard(item) {
                         <i class="fa-solid fa-eye"></i>
                     </button>
 
-                    <button
-                        class="icon-button"
-                        data-action="level"
-                        data-id="${escapeHTML(item.id)}"
-                        title="Alterar nível"
-                    >
-                        <i class="fa-solid fa-layer-group"></i>
-                    </button>
-
                 </div>
 
             </div>
@@ -971,13 +998,14 @@ function renderHome() {
         collection.filter(item => item.favorite).length;
 
     const recent = document.getElementById("recentItems");
-    const recentItems = collection.slice(0, 3);
+    const visibleItems = getVisibleItems();
+    const recentItems = visibleItems.slice(0, 3);
 
     recent.innerHTML = recentItems.length
         ? recentItems.map(createItemCard).join("")
         : emptyMessage("Sua coleção está vazia!", "Adicione sua primeira obra.", "fa-book-open");
 
-    const continuing = collection.filter(item =>
+    const continuing = visibleItems.filter(item =>
         item.status === "reading"
     ).slice(0, 3);
 
@@ -999,7 +1027,7 @@ function renderLibrary() {
     const level = document.getElementById("levelFilter").value;
     const sort = document.getElementById("sortFilter").value;
 
-    let filtered = [...collection];
+    let filtered = [...getVisibleItems()];
 
     if (activeType !== "all") {
         filtered = filtered.filter(item => item.type === activeType);
@@ -1009,8 +1037,12 @@ function renderLibrary() {
         filtered = filtered.filter(item => item.status === status);
     }
 
-    if (level !== "all") {
-        filtered = filtered.filter(item => item.level === Number(level));
+    if (level === "none") {
+        filtered = filtered.filter(item => !item.hasLevel);
+    } else if (level !== "all") {
+        filtered = filtered.filter(item =>
+            item.hasLevel && item.level === Number(level)
+        );
     }
 
     if (sort === "name") {
@@ -1064,7 +1096,7 @@ document.querySelectorAll(".filter-button").forEach(button => {
 /* 14. FAVORITOS */
 
 function renderFavorites() {
-    const favorites = collection.filter(item => item.favorite);
+    const favorites = getVisibleItems().filter(item => item.favorite);
 
     document.getElementById("favoriteGrid").innerHTML =
         favorites.length
@@ -1256,46 +1288,6 @@ function rateItem(id) {
 }
 
 
-/* 17. ALTERAR NÍVEL */
-
-function changeLevel(item) {
-    openFormModal(`
-        <h2>Alterar nível</h2>
-        <p class="form-description">Escolha a prioridade para ${escapeHTML(item.title)}.</p>
-        <div class="level-options">
-            ${[1, 2, 3].map(level => `
-                <button type="button" class="level-option ${item.level === level ? "selected" : ""}" data-level="${level}">
-                    Nível ${level}
-                </button>
-            `).join("")}
-        </div>
-        <div class="form-actions">
-            <button type="button" class="form-cancel" id="levelCancel">Cancelar</button>
-            <button type="button" class="form-save" id="levelSave">Salvar</button>
-        </div>
-    `);
-
-    let selectedLevel = item.level;
-
-    document.querySelectorAll("[data-level]").forEach(button => {
-        button.addEventListener("click", () => {
-            selectedLevel = Number(button.dataset.level);
-            document.querySelectorAll("[data-level]").forEach(option => option.classList.remove("selected"));
-            button.classList.add("selected");
-        });
-    });
-
-    document.getElementById("levelCancel").addEventListener("click", closeFormModal);
-    document.getElementById("levelSave").addEventListener("click", () => {
-        item.level = selectedLevel;
-        saveCollection();
-        renderAll();
-        closeFormModal();
-        showToast(`Nível alterado para ${selectedLevel}! ♡`, "success");
-    });
-}
-
-
 function editItem(id) {
     const item = getItem(id);
 
@@ -1370,6 +1362,18 @@ function editItem(id) {
                 </select>
             </div>
 
+            <div class="form-field">
+                <label for="editLevel">Nível</label>
+                <select id="editLevel">
+                    <option value="none" ${!item.hasLevel ? "selected" : ""}>Sem nível</option>
+                    ${[1, 2, 3].map(level => `
+                        <option value="${level}" ${item.hasLevel && item.level === level ? "selected" : ""}>
+                            Nível ${level}
+                        </option>
+                    `).join("")}
+                </select>
+            </div>
+
             <div class="form-actions">
                 <button type="button" class="form-cancel" id="editCancel">
                     Cancelar
@@ -1392,6 +1396,7 @@ function editItem(id) {
         const image = document.getElementById("editImage").value.trim();
         const type = document.getElementById("editType").value;
         const status = document.getElementById("editStatus").value;
+        const selectedLevel = document.getElementById("editLevel").value;
 
         const total = totalValue === "" ? null : Number(totalValue);
 
@@ -1425,6 +1430,8 @@ function editItem(id) {
         item.link = link;
         item.image = image;
         item.type = type;
+        item.hasLevel = selectedLevel !== "none";
+        item.level = item.hasLevel ? Number(selectedLevel) : 1;
         item.status = status === "reading" && total !== null && current >= total
             ? "completed"
             : status;
@@ -1534,7 +1541,7 @@ function openDetails(id) {
             </p>
 
             <p style="font-size: 12px;">
-                Nível: ${item.level}
+                Nível: ${item.hasLevel ? item.level : "Sem nível"}
             </p>
         </div>
 
@@ -1656,7 +1663,17 @@ function renderStatistics() {
     ).length;
 
     const chapters = collection.reduce((total, item) =>
-        total + item.current, 0
+        item.type === "manga" || item.type === "manhwa"
+            ? total + item.current
+            : total,
+        0
+    );
+
+    const episodes = collection.reduce((total, item) =>
+        item.type === "anime"
+            ? total + item.current
+            : total,
+        0
     );
 
     const ratings = collection
@@ -1669,6 +1686,7 @@ function renderStatistics() {
 
     document.getElementById("statsCompleted").textContent = completed;
     document.getElementById("statsChapters").textContent = chapters;
+    document.getElementById("statsEpisodes").textContent = episodes;
     document.getElementById("statsRating").textContent = average;
 
     const types = {
@@ -1708,7 +1726,7 @@ function renderLevels() {
 
     document.getElementById("levelItems").innerHTML =
         levels.map(level => {
-            const items = collection.filter(item => item.level === level);
+            const items = collection.filter(item => item.hasLevel && item.level === level);
             const isOpen = openLevel === level;
 
             return `
@@ -1904,9 +1922,6 @@ document.addEventListener("click", event => {
             deleteItem(id);
             break;
 
-        case "level":
-            changeLevel(getItem(id));
-            break;
     }
 });
 

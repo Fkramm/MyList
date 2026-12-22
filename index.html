@@ -104,6 +104,9 @@
         </nav>
 
         <div class="sidebar-footer">
+            <button class="level-visibility-toggle" id="levelVisibilityToggle" type="button" aria-label="Mostrar obras com nível" title="Mostrar obras com nível" aria-pressed="true">
+                <i class="fa-solid fa-eye-slash" aria-hidden="true"></i>
+            </button>
             <p>Feito com amor ♡</p>
             <span>PinkShelf © 2026</span>
         </div>
@@ -344,6 +347,7 @@
 
                     <select id="levelFilter">
                         <option value="all">Todos os níveis</option>
+                        <option value="none">Sem nível</option>
                         <option value="1">Nível 1</option>
                         <option value="2">Nível 2</option>
                         <option value="3">Nível 3</option>
@@ -411,8 +415,13 @@
                 </div>
 
                 <div class="detail-card">
-                    <h3>Capítulos lidos</h3>
+                    <h3>Capítulos lidos (Mangá + Manhwa)</h3>
                     <span id="statsChapters">0</span>
+                </div>
+
+                <div class="detail-card">
+                    <h3>Episódios assistidos (Anime)</h3>
+                    <span id="statsEpisodes">0</span>
                 </div>
 
                 <div class="detail-card">

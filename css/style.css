@@ -342,6 +342,30 @@ img {
     text-align: center;
 }
 
+.level-visibility-toggle {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    margin: 0 auto 18px;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    transition: color 0.2s, background 0.2s;
+}
+
+.level-visibility-toggle:hover,
+.level-visibility-toggle[aria-pressed="true"] {
+    background: var(--pink-transparent);
+    color: var(--pink-dark);
+}
+
+.level-visibility-toggle:focus-visible {
+    outline: 2px solid var(--pink);
+    outline-offset: 3px;
+}
+
 .sidebar-footer p {
     font-family: 'Playfair Display', serif;
     color: var(--pink);
