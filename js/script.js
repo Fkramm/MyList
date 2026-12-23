@@ -8,13 +8,26 @@
 /* 1. CONFIGURAÇÕES */
 
 const STORAGE_KEY = "pinkshelf_collection";
-const THEME_KEY = "pinkshelf_theme";
 
+const TAG_COLORS = [
+    { id: "pink-baby", label: "Rosa-bebê", color: "#ea8b8b", background: "rgba(238, 181, 200, 0.16)" },
+    { id: "peach", label: "Pêssego", color: "#ecb08d", background: "rgba(234, 191, 166, 0.16)" },
+    { id: "butter-yellow", label: "Amarelo-manteiga", color: "#eadb9d", background: "rgba(234, 219, 157, 0.16)" },
+    { id: "mint", label: "Verde-menta", color: "#93d4b2", background: "rgba(169, 210, 189, 0.16)" },
+    { id: "blue-baby", label: "Azul-bebê", color: "#93e2eb", background: "rgba(168, 201, 230, 0.16)" },
+    { id: "lavender-blue", label: "Azul-lavanda", color: "#8aa9ec", background: "rgba(170, 182, 223, 0.16)" },
+    { id: "lilac", label: "Lilás", color: "#ae8fda", background: "rgba(187, 168, 214, 0.16)" }
+];
+
+const coverColorCache = new Map();
 let collection = loadCollection();
 let searchResults = [];
 let activeType = "all";
 let openLevel = null;
 let hideLeveledItems = true;
+let editingDetailItemId = null;
+let editingDetailField = null;
+let manualDraft = null;
 
 
 /* 2. ELEMENTOS */
@@ -75,6 +88,23 @@ function normalizeCollectionItem(item) {
     const total = item.total === null || item.total === "" || item.total === undefined
         ? null
         : Number(item.total);
+    const tags = Array.isArray(item.tags)
+        ? item.tags.map(tag => {
+            if (typeof tag === "string") {
+                return { name: tag, color: "pink-baby" };
+            }
+            return {
+                name: String(tag.name || "").trim(),
+                color: tag.color === "success"
+                    ? "mint"
+                    : tag.color === "danger"
+                        ? "peach"
+                        : ["pink", "pink-dark", "pink-light", "blue-light", "blue", "blue-dark", "lavender", "orange", "gold"].includes(tag.color)
+                            ? "pink-baby"
+                            : (TAG_COLORS.some(option => option.id === tag.color) ? tag.color : "pink-baby")
+            };
+        }).filter(tag => tag.name)
+        : [];
 
     return {
         ...item,
@@ -83,12 +113,14 @@ function normalizeCollectionItem(item) {
         personalRating: item.personalRating ?? null,
         level,
         hasLevel: typeof item.hasLevel === "boolean" ? item.hasLevel : level > 1,
+        tags,
+        language: ["br", "en"].includes(item.language) ? item.language : "",
         current: Number(item.current) || 0,
         total: Number.isInteger(total) && total > 0 ? total : null,
         status: item.status || "want",
         link: item.link || "",
         image: item.image || "",
-        synopsis: item.synopsis || "",
+        synopsis: cleanSynopsis(item.synopsis || ""),
         history: Array.isArray(item.history) ? item.history : []
     };
 }
@@ -111,6 +143,126 @@ function escapeHTML(value = "") {
     })[character]);
 }
 
+function cleanSynopsis(value = "") {
+    return String(value)
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/\s*\(Source:\s*MAL Rewrite\)\s*$/i, "")
+        .trim();
+}
+
+function getDominantCoverColor(url) {
+    if (coverColorCache.has(url)) {
+        return coverColorCache.get(url);
+    }
+
+    const colorPromise = new Promise(resolve => {
+        const image = new Image();
+        image.crossOrigin = "anonymous";
+        image.onload = () => {
+            const sampleSize = 24;
+            const canvas = document.createElement("canvas");
+            canvas.width = sampleSize;
+            canvas.height = sampleSize;
+
+            const context = canvas.getContext("2d");
+            if (!context || !image.naturalWidth || !image.naturalHeight) {
+                resolve(null);
+                return;
+            }
+
+            try {
+                const scale = Math.max(
+                    sampleSize / image.naturalWidth,
+                    sampleSize / image.naturalHeight
+                );
+                const width = image.naturalWidth * scale;
+                const height = image.naturalHeight * scale;
+
+                context.drawImage(
+                    image,
+                    (sampleSize - width) / 2,
+                    (sampleSize - height) / 2,
+                    width,
+                    height
+                );
+
+                const pixels = context.getImageData(0, 0, sampleSize, sampleSize).data;
+                const colors = new Map();
+                let fallback = null;
+
+                for (let index = 0; index < pixels.length; index += 4) {
+                    if (pixels[index + 3] < 128) continue;
+
+                    const red = pixels[index];
+                    const green = pixels[index + 1];
+                    const blue = pixels[index + 2];
+                    const saturation = Math.max(red, green, blue) - Math.min(red, green, blue);
+                    const key = `${red >> 3},${green >> 3},${blue >> 3}`;
+                    const color = colors.get(key) || {
+                        count: 0,
+                        red: 0,
+                        green: 0,
+                        blue: 0,
+                        saturation: 0,
+                        score: 0
+                    };
+
+                    color.count += 1;
+                    color.red += red;
+                    color.green += green;
+                    color.blue += blue;
+                    color.saturation += saturation;
+                    color.score = color.count * (
+                        1 + color.saturation / color.count / 255 * 0.2
+                    );
+                    colors.set(key, color);
+
+                    if (!fallback || color.count > fallback.count) {
+                        fallback = color;
+                    }
+
+                }
+
+                const color = Array.from(colors.values())
+                    .filter(candidate => {
+                        const brightness = (
+                            candidate.red + candidate.green + candidate.blue
+                        ) / (candidate.count * 3);
+                        return brightness >= 28 && brightness <= 238;
+                    })
+                    .sort((first, second) => second.score - first.score)[0] || fallback;
+
+                resolve(color
+                    ? `rgb(${Math.round(color.red / color.count)}, ${Math.round(color.green / color.count)}, ${Math.round(color.blue / color.count)})`
+                    : null);
+            } catch {
+                resolve(null);
+            }
+        };
+        image.onerror = () => resolve(null);
+        image.src = url;
+    });
+
+    coverColorCache.set(url, colorPromise);
+    return colorPromise;
+}
+
+document.addEventListener("load", event => {
+    const cover = event.target;
+    if (!(cover instanceof HTMLImageElement) || !cover.matches(".anime-cover")) return;
+
+    const card = cover.closest(".anime-card");
+    if (!card) return;
+
+    const source = cover.currentSrc || cover.src;
+    getDominantCoverColor(source).then(color => {
+        if (!color || !card.isConnected || (cover.currentSrc || cover.src) !== source) return;
+
+        card.style.setProperty("--cover-color", color);
+        card.classList.add("has-cover-color");
+    });
+}, true);
+
 
 function formatDate(date = new Date()) {
     return new Date(date).toLocaleDateString("pt-BR");
@@ -118,6 +270,7 @@ function formatDate(date = new Date()) {
 
 
 function getItem(id) {
+    if (manualDraft && manualDraft.id === id) return manualDraft;
     return collection.find(item => item.id === id);
 }
 
@@ -172,6 +325,93 @@ function getTypeLabel(type) {
     };
 
     return labels[type] || "Mangá";
+}
+
+
+function getTagColor(colorId) {
+    return TAG_COLORS.find(option => option.id === colorId) || TAG_COLORS[0];
+}
+
+
+function renderTagList(item, emptyText = "") {
+    if (!item.tags?.length) {
+        return emptyText ? `<span class="tags-empty">${escapeHTML(emptyText)}</span>` : "";
+    }
+
+    return `
+        <div class="tag-list" aria-label="Tags da obra">
+            ${item.tags.map(tag => {
+                const option = getTagColor(tag.color);
+                return `
+                    <span
+                        class="work-tag"
+                        style="--tag-color: ${option.color}; --tag-background: ${option.background}"
+                    >${escapeHTML(tag.name)}</span>
+                `;
+            }).join("")}
+        </div>
+    `;
+}
+
+
+function getLanguageFlag(language) {
+    if (language === "br") {
+        return `
+            <svg class="language-flag" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+                <rect width="20" height="14" fill="#93d4b2"/>
+                <path d="M10 1.2 18.4 7 10 12.8 1.6 7Z" fill="#fff0a6"/>
+                <circle cx="10" cy="7" r="3.35" fill="#5c9c7d"/>
+                <path d="M6.8 6.4c2.1-.9 4.5-1 6.6-.4" fill="none" stroke="#f5c5d7" stroke-width=".5"/>
+            </svg>
+        `;
+    }
+
+    if (language === "en") {
+        return `
+            <svg class="language-flag" viewBox="0 0 20 14" aria-hidden="true" focusable="false">
+                <rect width="20" height="14" fill="#f5c5d7"/>
+                <path fill="#ea8b8b" d="M0 0h20v1.1H0z M0 2.15h20v1.1H0z M0 4.3h20v1.1H0z M0 6.45h20v1.1H0z M0 8.6h20v1.1H0z M0 10.75h20v1.1H0z M0 12.9h20v1.1H0z"/>
+                <rect width="8" height="7.5" fill="#5c9c7d"/>
+                <g fill="#f5c5d7">
+                    <circle cx="1.2" cy="1" r=".3"/><circle cx="3" cy="1" r=".3"/><circle cx="4.8" cy="1" r=".3"/><circle cx="6.6" cy="1" r=".3"/>
+                    <circle cx="2.1" cy="2.5" r=".3"/><circle cx="3.9" cy="2.5" r=".3"/><circle cx="5.7" cy="2.5" r=".3"/>
+                    <circle cx="1.2" cy="4" r=".3"/><circle cx="3" cy="4" r=".3"/><circle cx="4.8" cy="4" r=".3"/><circle cx="6.6" cy="4" r=".3"/>
+                    <circle cx="2.1" cy="5.5" r=".3"/><circle cx="3.9" cy="5.5" r=".3"/><circle cx="5.7" cy="5.5" r=".3"/>
+                </g>
+            </svg>
+        `;
+    }
+
+    return "";
+}
+
+
+function renderLanguageTag(item, interactive = false) {
+    const language = item.language;
+    const flag = getLanguageFlag(language);
+    const label = language === "br"
+        ? "Português (BR)"
+        : language === "en"
+            ? "English (EN)"
+            : "Definir idioma";
+
+    if (!interactive && !language) return "";
+
+    const content = flag || '<i class="fa-solid fa-globe" aria-hidden="true"></i>';
+
+    return interactive
+        ? `
+            <button
+                type="button"
+                class="language-tag"
+                data-action="toggle-language"
+                data-language="${language}"
+                data-id="${escapeHTML(item.id)}"
+                aria-label="${language ? `Idioma: ${label}. Alternar idioma` : "Definir idioma da obra"}"
+                title="${language ? `Idioma: ${label}. Clique para alternar` : "Definir idioma"}"
+            >${content}</button>
+        `
+        : `<span class="language-tag" data-language="${language}" role="img" aria-label="Idioma: ${label}" title="Idioma: ${label}">${content}</span>`;
 }
 
 
@@ -236,10 +476,17 @@ function showConfirm(title, message, options, callback) {
 
 /* 5. NAVEGAÇÃO ENTRE PÁGINAS */
 
-function showPage(pageId) {
+function showPage(pageId, statusFilter = null) {
     const page = document.getElementById(pageId);
 
     if (!page) return;
+
+    if (pageId === "library") {
+        const statusSelect = document.getElementById("statusFilter");
+        if (statusSelect) {
+            statusSelect.value = statusFilter || "all";
+        }
+    }
 
     document.querySelectorAll(".page").forEach(section => {
         section.classList.remove("active");
@@ -266,7 +513,10 @@ document.addEventListener("click", event => {
 
     if (pageButton) {
         event.preventDefault();
-        showPage(pageButton.dataset.page);
+        showPage(
+            pageButton.dataset.page,
+            pageButton.dataset.statusFilter || null
+        );
     }
 });
 
@@ -334,191 +584,31 @@ document.getElementById("openManualForm").addEventListener("click", openManualFo
 
 
 function openManualForm() {
-    openFormModal(`
-        <h2>Nova obra ♡</h2>
-        <p class="form-description">
-            Adicione uma história que não encontramos na busca.
-        </p>
-
-        <form id="manualItemForm">
-
-            <div class="form-field">
-                <label for="manualTitle">Nome da obra *</label>
-                <input
-                    type="text"
-                    id="manualTitle"
-                    placeholder="Nome do anime, mangá ou manhwa"
-                    required
-                >
-            </div>
-
-            <div class="form-field">
-                <label for="manualType">Tipo *</label>
-                <select id="manualType" required>
-                    <option value="anime">Anime</option>
-                    <option value="manga">Mangá</option>
-                    <option value="manhwa">Manhwa</option>
-                </select>
-            </div>
-
-            <div class="form-field">
-                <label for="manualSynopsis">Sinopse (opcional)</label>
-                <textarea
-                    id="manualSynopsis"
-                    rows="3"
-                    placeholder="Sobre o que é essa obra?"
-                ></textarea>
-            </div>
-
-            <div class="form-field">
-                <label for="manualTotal">Total de episódios ou capítulos</label>
-                <input
-                    type="number"
-                    id="manualTotal"
-                    min="1"
-                    step="1"
-                    placeholder="Deixe vazio se não souber"
-                >
-            </div>
-
-            <div class="form-field">
-                <label for="manualLink">Link para assistir ou ler</label>
-                <input
-                    type="url"
-                    id="manualLink"
-                    placeholder="https://..."
-                >
-            </div>
-
-            <div class="form-field">
-                <label for="manualImage">Link da imagem da capa</label>
-                <input
-                    type="url"
-                    id="manualImage"
-                    placeholder="Cole aqui o link direto da imagem"
-                >
-            </div>
-
-            <div class="manual-cover-preview">
-                <img
-                    id="manualImagePreview"
-                    src=""
-                    alt="Prévia da capa"
-                    style="display: none;"
-                >
-                <p id="manualImagePlaceholder">
-                    <i class="fa-regular fa-image"></i>
-                    A prévia da capa aparecerá aqui.
-                </p>
-            </div>
-
-            <div class="form-actions">
-                <button type="button" class="form-cancel" id="manualCancel">
-                    Cancelar
-                </button>
-                <button type="submit" class="form-save">
-                    Adicionar à coleção
-                </button>
-            </div>
-
-        </form>
-    `);
-
-    const imageInput = document.getElementById("manualImage");
-    const imagePreview = document.getElementById("manualImagePreview");
-    const imagePlaceholder = document.getElementById("manualImagePlaceholder");
-
-    imageInput.addEventListener("input", () => {
-        const url = imageInput.value.trim();
-
-        if (!/^https?:\/\/.+/i.test(url)) {
-            imagePreview.style.display = "none";
-            imagePlaceholder.style.display = "block";
-            return;
-        }
-
-        imagePreview.onload = () => {
-            imagePreview.style.display = "block";
-            imagePlaceholder.style.display = "none";
-        };
-
-        imagePreview.onerror = () => {
-            imagePreview.style.display = "none";
-            imagePlaceholder.style.display = "block";
-            imagePlaceholder.textContent = "Não foi possível carregar essa imagem.";
-        };
-
-        imagePreview.src = url;
-    });
-
-    document.getElementById("manualCancel").addEventListener("click", closeFormModal);
-
-    document.getElementById("manualItemForm").addEventListener("submit", event => {
-        event.preventDefault();
-
-        const title = document.getElementById("manualTitle").value.trim();
-        const type = document.getElementById("manualType").value;
-        const synopsis = document.getElementById("manualSynopsis").value.trim();
-        const totalValue = document.getElementById("manualTotal").value.trim();
-        const link = document.getElementById("manualLink").value.trim();
-        const image = document.getElementById("manualImage").value.trim();
-
-        const total = totalValue === "" ? null : Number(totalValue);
-
-        if (total !== null && (!Number.isInteger(total) || total <= 0)) {
-            showToast("Digite um total válido ou deixe o campo vazio.", "error");
-            return;
-        }
-
-        if (link && !/^https?:\/\/.+/i.test(link)) {
-            showToast("O link da obra precisa começar com http:// ou https://", "error");
-            return;
-        }
-
-        if (image && !/^https?:\/\/.+/i.test(image)) {
-            showToast("O link da capa precisa começar com http:// ou https://", "error");
-            return;
-        }
-
-        const exists = collection.some(item =>
-            item.title.trim().toLowerCase() === title.toLowerCase() &&
-            item.type === type
-        );
-
-        if (exists) {
-            showToast("Essa obra já está na sua coleção! ♡", "info");
-            return;
-        }
-
-        const newItem = {
-            id: crypto.randomUUID(),
-            malId: "manual-" + crypto.randomUUID(),
-            title,
-            image,
-            synopsis: synopsis || "Sinopse não informada.",
-            type,
-            originalRating: null,
-            total,
-            current: 0,
-            favorite: false,
-            personalRating: null,
-            level: 1,
-            hasLevel: false,
-            status: "want",
-            link,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            history: []
-        };
-
-        collection.unshift(newItem);
-
-        saveCollection();
-        closeFormModal();
-        renderAll();
-        showPage("library");
-        showToast("Obra adicionada à sua coleção! ♡", "success");
-    });
+    manualDraft = {
+        id: "manual-draft-" + crypto.randomUUID(),
+        malId: "manual-" + crypto.randomUUID(),
+        title: "Nova obra",
+        image: "",
+        synopsis: "",
+        type: "manga",
+        originalRating: null,
+        total: null,
+        current: 0,
+        favorite: false,
+        personalRating: null,
+        level: 1,
+        hasLevel: false,
+        tags: [],
+        language: "",
+        status: "want",
+        link: "",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        history: []
+    };
+    editingDetailItemId = manualDraft.id;
+    editingDetailField = "title";
+    openManualDetails(manualDraft);
 }
 
 
@@ -788,7 +878,7 @@ function addItem(index) {
         image: item.images?.jpg?.large_image_url ||
                item.images?.jpg?.image_url || "",
 
-        synopsis: item.synopsis || "Sinopse não disponível.",
+        synopsis: cleanSynopsis(item.synopsis || "Sinopse não disponível."),
         type: item.shelfType,
 
         originalRating: item.score || null,
@@ -803,6 +893,8 @@ function addItem(index) {
         personalRating: null,
         level: 1,
         hasLevel: false,
+        tags: [],
+        language: "",
 
         status: "want",
         link: "",
@@ -880,40 +972,78 @@ function createItemCard(item) {
 
     return `
         <article class="anime-card" data-id="${escapeHTML(item.id)}">
-
-            <img
-                class="anime-cover"
-                src="${escapeHTML(item.image)}"
-                alt="${escapeHTML(item.title)}"
-                loading="lazy"
-            >
+            ${item.image ? `
+                <img
+                    class="anime-cover"
+                    src="${escapeHTML(item.image)}"
+                    alt="${escapeHTML(item.title)}"
+                    loading="lazy"
+                    data-action="change-cover"
+                    data-id="${escapeHTML(item.id)}"
+                    title="Clique para alterar a capa"
+                >
+            ` : `
+                <button
+                    type="button"
+                    class="anime-cover anime-cover-placeholder"
+                    data-action="change-cover"
+                    data-id="${escapeHTML(item.id)}"
+                    aria-label="Adicionar capa para ${escapeHTML(item.title)}"
+                    title="Adicionar capa"
+                >
+                    <i class="fa-regular fa-image" aria-hidden="true"></i>
+                    <span>Adicionar capa</span>
+                </button>
+            `}
 
             <div class="anime-info">
+                <div class="anime-card-heading">
+                    <h3 class="anime-title">
+                        ${escapeHTML(item.title)}
+                    </h3>
 
-                <h3 class="anime-title">
-                    ${escapeHTML(item.title)}
-                </h3>
+                    <div class="anime-card-subtitle">
+                        <span class="anime-type">
+                            ${getTypeLabel(item.type)}
+                        </span>
 
-                <span class="anime-type">
-                    ${getTypeLabel(item.type)}
-                </span>
-
-                <span class="status-badge ${getStatusClass(item.status)}">
-                    ${getStatusLabel(item.status)}
-                </span>
-
-                <div class="anime-rating">
-                    ${originalRating}
-                    ${ownRating}
+                        ${renderDetailField(
+                            item,
+                            "status",
+                            "",
+                            `<span class="status-badge ${getStatusClass(item.status)}">${getStatusLabel(item.status)}</span>`,
+                            `<select id="detailEdit-status" aria-label="Status">
+                                <option value="want" ${item.status === "want" ? "selected" : ""}>Quero começar</option>
+                                <option value="reading" ${item.status === "reading" ? "selected" : ""}>Em andamento</option>
+                                <option value="paused" ${item.status === "paused" ? "selected" : ""}>Pausado</option>
+                                <option value="completed" ${item.status === "completed" ? "selected" : ""}>Concluído</option>
+                                <option value="dropped" ${item.status === "dropped" ? "selected" : ""}>Abandonado</option>
+                            </select>`
+                        )}
+                    </div>
                 </div>
 
-                ${item.hasLevel ? `
-                    <span class="level-badge level-${item.level}">
-                        Nível ${item.level}
-                    </span>
-                ` : ""}
+                <div class="anime-card-meta">
+                    <div class="anime-card-ratings">
+                        ${originalRating}
+                        ${ownRating}
+                    </div>
 
-                ${progressHTML}
+                    <div class="anime-card-labels">
+                        ${item.hasLevel ? `
+                            <span class="level-badge level-${item.level}">
+                                Nível ${item.level}
+                            </span>
+                        ` : ""}
+
+                        ${renderLanguageTag(item)}
+                        ${renderTagList(item)}
+                    </div>
+                </div>
+
+                <div class="anime-progress">
+                    ${progressHTML}
+                </div>
 
                 <div class="anime-actions">
 
@@ -943,24 +1073,6 @@ function createItemCard(item) {
                         title="${item.personalRating !== null ? "Alterar minha nota" : "Dar minha nota"}"
                     >
                         <i class="fa-solid fa-star"></i>
-                    </button>
-
-                    <button
-                        class="icon-button"
-                        data-action="edit"
-                        data-id="${escapeHTML(item.id)}"
-                        title="Editar"
-                    >
-                        <i class="fa-solid fa-pen"></i>
-                    </button>
-
-                    <button
-                        class="icon-button"
-                        data-action="details"
-                        data-id="${escapeHTML(item.id)}"
-                        title="Detalhes"
-                    >
-                        <i class="fa-solid fa-eye"></i>
                     </button>
 
                 </div>
@@ -1288,6 +1400,182 @@ function rateItem(id) {
 }
 
 
+function openTagsEditor(id) {
+    const item = getItem(id);
+    if (!item) return;
+
+    openFormModal(`
+        <h2>Tags da obra ♡</h2>
+        <p class="form-description">Crie suas próprias etiquetas e escolha uma cor.</p>
+
+        <div class="tag-editor-existing" id="tagEditorExisting">
+            ${item.tags?.length ? item.tags.map((tag, index) => {
+                const option = getTagColor(tag.color);
+                return `
+                    <div class="tag-editor-row">
+                        <span class="work-tag" style="--tag-color: ${option.color}; --tag-background: ${option.background}">
+                            ${escapeHTML(tag.name)}
+                        </span>
+                        <button type="button" class="tag-remove" data-tag-remove="${index}" aria-label="Remover tag ${escapeHTML(tag.name)}">
+                            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                        </button>
+                    </div>
+                `;
+            }).join("") : `<p class="tags-empty">Nenhuma tag criada ainda.</p>`}
+        </div>
+
+        <div class="tag-editor-form">
+            <div class="form-field">
+                <label for="tagName">Nova tag</label>
+                <input type="text" id="tagName" maxlength="24" placeholder="Ex.: favorito da temporada">
+            </div>
+
+            <div class="form-field">
+                <span class="tag-color-label">Cor da tag</span>
+                <div class="tag-color-options" role="radiogroup" aria-label="Cor da tag">
+                    ${TAG_COLORS.map((option, index) => `
+                        <button
+                            type="button"
+                            class="tag-color-option ${index === 0 ? "selected" : ""}"
+                            data-tag-color="${option.id}"
+                            style="--tag-color: ${option.color}; --tag-background: ${option.background}"
+                            role="radio"
+                            aria-checked="${index === 0}"
+                            aria-label="${option.label}"
+                            title="${option.label}"
+                        ></button>
+                    `).join("")}
+                </div>
+            </div>
+
+            <button type="button" class="primary-button" id="tagAdd">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                Adicionar tag
+            </button>
+        </div>
+
+        <div class="form-actions">
+            <button type="button" class="form-save" id="tagEditorDone">Concluir</button>
+        </div>
+    `);
+
+    let selectedColor = "pink-baby";
+
+    document.querySelectorAll("[data-tag-color]").forEach(button => {
+        button.addEventListener("click", () => {
+            selectedColor = button.dataset.tagColor;
+            document.querySelectorAll("[data-tag-color]").forEach(option => {
+                option.classList.remove("selected");
+                option.setAttribute("aria-checked", "false");
+            });
+            button.classList.add("selected");
+            button.setAttribute("aria-checked", "true");
+        });
+    });
+
+    document.querySelectorAll("[data-tag-remove]").forEach(button => {
+        button.addEventListener("click", () => {
+            const index = Number(button.dataset.tagRemove);
+            item.tags.splice(index, 1);
+            if (manualDraft && manualDraft.id === id) {
+                openTagsEditor(id);
+            } else {
+                saveCollection();
+                renderAll();
+                openTagsEditor(id);
+                if (document.getElementById("detailsModal").classList.contains("active")) {
+                    openDetails(id);
+                }
+            }
+        });
+    });
+
+    document.getElementById("tagAdd").addEventListener("click", () => {
+        const input = document.getElementById("tagName");
+        const name = input.value.trim();
+
+        if (!name) {
+            showToast("Digite o nome da tag.", "error");
+            input.focus();
+            return;
+        }
+
+        const duplicate = item.tags.some(tag =>
+            tag.name.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR")
+        );
+
+        if (duplicate) {
+            showToast("Essa tag já existe nesta obra.", "info");
+            input.focus();
+            return;
+        }
+
+        item.tags.push({ name, color: selectedColor });
+
+        if (!(manualDraft && manualDraft.id === id)) {
+            saveCollection();
+            renderAll();
+        }
+
+        openTagsEditor(id);
+
+        if (document.getElementById("detailsModal").classList.contains("active")) {
+            openDetails(id);
+        }
+    });
+
+    document.getElementById("tagEditorDone").addEventListener("click", () => {
+        if (!(manualDraft && manualDraft.id === id)) {
+            saveCollection();
+            renderAll();
+        }
+        closeFormModal();
+        if (document.getElementById("detailsModal").classList.contains("active")) {
+            openDetails(id);
+        }
+    });
+}
+
+
+function changeCover(id) {
+    const item = getItem(id);
+
+    if (!item) return;
+
+    const image = window.prompt(
+        "Cole o link direto da nova imagem da capa:",
+        item.image || ""
+    );
+
+    if (image === null) return;
+
+    const imageUrl = image.trim();
+
+    if (imageUrl !== "" && !/^https?:\/\/.+/i.test(imageUrl)) {
+        showToast("O link da capa precisa começar com http:// ou https://", "error");
+        return;
+    }
+
+    item.image = imageUrl;
+    item.updatedAt = new Date().toISOString();
+
+    if (manualDraft && manualDraft.id === id) {
+        openManualDetails(item);
+        showToast(imageUrl ? "Capa atualizada! ♡" : "Capa removida.", "success");
+        return;
+    }
+
+    saveCollection();
+    renderAll();
+
+    if (document.getElementById("detailsModal").classList.contains("active")) {
+        openDetails(id);
+    }
+
+    showToast(imageUrl ? "Capa atualizada! ♡" : "Capa removida.", "success");
+}
+
+
 function editItem(id) {
     const item = getItem(id);
 
@@ -1295,9 +1583,28 @@ function editItem(id) {
 
     openFormModal(`
         <h2>Editar obra ♡</h2>
-        <p class="form-description">${escapeHTML(item.title)}</p>
+        <p class="form-description">Atualize todas as informações da obra.</p>
 
         <form id="editItemForm">
+            <div class="form-field">
+                <label for="editTitle">Nome da obra</label>
+                <input
+                    type="text"
+                    id="editTitle"
+                    value="${escapeHTML(item.title)}"
+                    required
+                >
+            </div>
+
+            <div class="form-field">
+                <label for="editSynopsis">Sinopse</label>
+                <textarea
+                    id="editSynopsis"
+                    rows="4"
+                    placeholder="Sobre o que é essa obra?"
+                >${escapeHTML(item.synopsis || "")}</textarea>
+            </div>
+
             <div class="form-field">
                 <label for="editCurrent">Progresso atual (${getUnit(item)})</label>
                 <input
@@ -1352,6 +1659,15 @@ function editItem(id) {
             </div>
 
             <div class="form-field">
+                <label for="editLanguage">Idioma da obra</label>
+                <select id="editLanguage">
+                    <option value="" ${!item.language ? "selected" : ""}>Não definido</option>
+                    <option value="br" ${item.language === "br" ? "selected" : ""}>Português (BR)</option>
+                    <option value="en" ${item.language === "en" ? "selected" : ""}>English (EN)</option>
+                </select>
+            </div>
+
+            <div class="form-field">
                 <label for="editStatus">Status</label>
                 <select id="editStatus">
                     <option value="want" ${item.status === "want" ? "selected" : ""}>Quero começar</option>
@@ -1390,15 +1706,23 @@ function editItem(id) {
     document.getElementById("editItemForm").addEventListener("submit", event => {
         event.preventDefault();
 
+        const title = document.getElementById("editTitle").value.trim();
+        const synopsis = document.getElementById("editSynopsis").value.trim();
         const current = Number(document.getElementById("editCurrent").value);
         const totalValue = document.getElementById("editTotal").value.trim();
         const link = document.getElementById("editLink").value.trim();
         const image = document.getElementById("editImage").value.trim();
         const type = document.getElementById("editType").value;
+        const language = document.getElementById("editLanguage").value;
         const status = document.getElementById("editStatus").value;
         const selectedLevel = document.getElementById("editLevel").value;
 
         const total = totalValue === "" ? null : Number(totalValue);
+
+        if (!title) {
+            showToast("Digite o nome da obra.", "error");
+            return;
+        }
 
         if (!Number.isInteger(current) || current < 0) {
             showToast("Digite um progresso válido.", "error");
@@ -1425,11 +1749,14 @@ function editItem(id) {
             return;
         }
 
+        item.title = title;
+        item.synopsis = synopsis;
         item.current = current;
         item.total = total;
         item.link = link;
         item.image = image;
         item.type = type;
+        item.language = language;
         item.hasLevel = selectedLevel !== "none";
         item.level = item.hasLevel ? Number(selectedLevel) : 1;
         item.status = status === "reading" && total !== null && current >= total
@@ -1440,6 +1767,9 @@ function editItem(id) {
         saveCollection();
         closeFormModal();
         renderAll();
+        if (document.getElementById("detailsModal").classList.contains("active")) {
+            openDetails(id);
+        }
     });
 }
 
@@ -1467,10 +1797,528 @@ function deleteItem(id) {
 
 /* 20. DETALHES DA OBRA */
 
+function renderDetailField(item, field, label, display, editor) {
+    const isEditing = editingDetailItemId === item.id && editingDetailField === field;
+    const accessibleLabel = label || {
+        title: "nome da obra",
+        type: "tipo",
+        level: "nível",
+        status: "status",
+        current: "progresso",
+        synopsis: "sinopse"
+    }[field];
+
+    return `
+        <div class="detail-inline-field detail-inline-${field}">
+            ${label ? `<span class="detail-inline-label">${label}</span>` : ""}
+            <div class="detail-inline-content">
+                ${isEditing ? `
+                    <div class="detail-inline-editor">
+                        ${editor}
+                        <div class="detail-inline-actions">
+                            <button
+                                type="button"
+                                class="detail-inline-action detail-inline-save"
+                                data-action="save-detail-field"
+                                data-id="${escapeHTML(item.id)}"
+                                data-field="${field}"
+                                aria-label="Salvar ${accessibleLabel}"
+                                title="Salvar"
+                            >
+                                <i class="fa-solid fa-check" aria-hidden="true"></i>
+                            </button>
+                            <button
+                                type="button"
+                                class="detail-inline-action detail-inline-cancel"
+                                data-action="cancel-detail-field"
+                                data-id="${escapeHTML(item.id)}"
+                                aria-label="Cancelar edição"
+                                title="Cancelar"
+                            >
+                                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                    </div>
+                ` : `
+                    <div
+                        class="detail-inline-display"
+                        data-action="edit-detail-field"
+                        data-id="${escapeHTML(item.id)}"
+                        data-field="${field}"
+                        role="button"
+                        tabindex="0"
+                        aria-label="Editar ${accessibleLabel}"
+                    >
+                        ${display}
+                    </div>
+                `}
+            </div>
+        </div>
+    `;
+}
+
+
+function renderDetailNumber(item, field, value, label) {
+    const isEditing = editingDetailItemId === item.id && editingDetailField === field;
+    const valueText = value === null ? "" : String(value);
+
+    if (!isEditing) {
+        return `
+            <button
+                type="button"
+                class="detail-progress-number"
+                data-action="edit-detail-field"
+                data-id="${escapeHTML(item.id)}"
+                data-field="${field}"
+                aria-label="Editar ${label}"
+                title="Editar ${label}"
+            >${value === null ? "?" : value}</button>
+        `;
+    }
+
+    return `
+        <span class="detail-number-editor">
+            <input
+                type="number"
+                class="detail-number-input"
+                id="detailEdit-${field}"
+                value="${escapeHTML(valueText)}"
+                min="${field === "total" ? 1 : 0}"
+                ${field === "current" && item.total ? `max="${item.total}"` : ""}
+                step="1"
+                ${field === "current" ? "required" : ""}
+                aria-label="${escapeHTML(label)}"
+                style="width: ${Math.max(valueText.length, 2)}ch"
+            >
+            <span class="detail-number-actions">
+                <button
+                    type="button"
+                    class="detail-inline-action detail-inline-save"
+                    data-action="save-detail-field"
+                    data-id="${escapeHTML(item.id)}"
+                    data-field="${field}"
+                    aria-label="Salvar ${escapeHTML(label)}"
+                    title="Salvar"
+                >
+                    <i class="fa-solid fa-check" aria-hidden="true"></i>
+                </button>
+                <button
+                    type="button"
+                    class="detail-inline-action"
+                    data-action="cancel-detail-field"
+                    data-id="${escapeHTML(item.id)}"
+                    aria-label="Cancelar edição"
+                    title="Cancelar"
+                >
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </span>
+        </span>
+    `;
+}
+
+
+function renderOriginalRating(item) {
+    const isEditing = editingDetailItemId === item.id && editingDetailField === "originalRating";
+
+    if (!isEditing) {
+        return `
+            <button
+                type="button"
+                class="detail-original-rating"
+                data-action="edit-detail-field"
+                data-id="${escapeHTML(item.id)}"
+                data-field="originalRating"
+                aria-label="Editar nota geral"
+                title="Editar nota geral"
+            >
+                <i class="fa-solid fa-star" aria-hidden="true"></i>
+                <span>${escapeHTML(item.originalRating ?? "—")}</span>
+            </button>
+        `;
+    }
+
+    return `
+        <span class="detail-number-editor detail-original-rating-editor">
+            <i class="fa-solid fa-star" aria-hidden="true"></i>
+            <input
+                type="number"
+                class="detail-number-input"
+                id="detailEdit-originalRating"
+                value="${escapeHTML(item.originalRating ?? "")}"
+                min="0"
+                max="10"
+                step="0.1"
+                aria-label="Nota geral de 0 a 10"
+                style="width: 4ch"
+            >
+            <span class="detail-number-actions">
+                <button
+                    type="button"
+                    class="detail-inline-action detail-inline-save"
+                    data-action="save-detail-field"
+                    data-id="${escapeHTML(item.id)}"
+                    data-field="originalRating"
+                    aria-label="Salvar nota geral"
+                    title="Salvar"
+                >
+                    <i class="fa-solid fa-check" aria-hidden="true"></i>
+                </button>
+                <button
+                    type="button"
+                    class="detail-inline-action"
+                    data-action="cancel-detail-field"
+                    data-id="${escapeHTML(item.id)}"
+                    aria-label="Cancelar edição"
+                    title="Cancelar"
+                >
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </span>
+        </span>
+    `;
+}
+
+
+function saveDetailField(id, field) {
+    const item = getItem(id);
+    const input = document.getElementById(`detailEdit-${field}`);
+
+    if (!item || !input) return;
+
+    const value = input.value.trim();
+
+    if (field === "title") {
+        if (!value) {
+            showToast("Digite o nome da obra.", "error");
+            input.focus();
+            return;
+        }
+        item.title = value;
+    } else if (field === "type") {
+        if (!["anime", "manga", "manhwa"].includes(value)) {
+            showToast("Selecione um tipo válido.", "error");
+            input.focus();
+            return;
+        }
+        item.type = value;
+    } else if (field === "status") {
+        if (!["want", "reading", "paused", "completed", "dropped"].includes(value)) {
+            showToast("Selecione um status válido.", "error");
+            input.focus();
+            return;
+        }
+        item.status = value;
+    } else if (field === "level") {
+        if (value !== "none" && !["1", "2", "3"].includes(value)) {
+            showToast("Selecione um nível válido.", "error");
+            input.focus();
+            return;
+        }
+        item.hasLevel = value !== "none";
+        item.level = item.hasLevel ? Number(value) : 1;
+    } else if (field === "current") {
+        if (!value) {
+            showToast("Digite um progresso válido.", "error");
+            input.focus();
+            return;
+        }
+        const current = Number(value);
+        if (!Number.isInteger(current) || current < 0) {
+            showToast("Digite um progresso válido.", "error");
+            input.focus();
+            return;
+        }
+        if (item.total && current > item.total) {
+            showToast("O progresso não pode ser maior que o total registrado.", "error");
+            input.focus();
+            return;
+        }
+        item.current = current;
+        if (item.total && current >= item.total) {
+            item.status = "completed";
+        } else if (item.status === "completed") {
+            item.status = "reading";
+        }
+    } else if (field === "total") {
+        const total = value === "" ? null : Number(value);
+        if (total !== null && (!Number.isInteger(total) || total < 1)) {
+            showToast("Digite um total válido ou deixe o campo vazio.", "error");
+            input.focus();
+            return;
+        }
+        if (total !== null && item.current > total) {
+            showToast("O total não pode ser menor que o progresso atual.", "error");
+            input.focus();
+            return;
+        }
+        item.total = total;
+        if (total !== null && item.current >= total) {
+            item.status = "completed";
+        } else if (item.status === "completed") {
+            item.status = "reading";
+        }
+    } else if (field === "originalRating") {
+        const rating = value === "" ? null : Number(value);
+        if (rating !== null && (!Number.isFinite(rating) || rating < 0 || rating > 10)) {
+            showToast("A nota deve estar entre 0 e 10.", "error");
+            input.focus();
+            return;
+        }
+        item.originalRating = rating;
+    } else if (field === "synopsis") {
+        item.synopsis = value;
+    } else {
+        return;
+    }
+
+    item.updatedAt = new Date().toISOString();
+    editingDetailItemId = null;
+    editingDetailField = null;
+
+    if (manualDraft && manualDraft.id === id) {
+        openManualDetails(item);
+        showToast("Informação atualizada! ♡", "success");
+        return;
+    }
+
+    saveCollection();
+    renderAll();
+    openDetails(id);
+    showToast("Informação atualizada! ♡", "success");
+}
+
+
+function openManualDetails(item) {
+    const modal = document.getElementById("detailsModal");
+    const content = document.getElementById("detailsContent");
+    const progress = getProgress(item);
+    const unit = getUnit(item);
+
+    content.innerHTML = `
+        <div class="detail-cover-container">
+            ${item.image ? `
+                <img
+                    class="detail-cover editable-cover"
+                    src="${escapeHTML(item.image)}"
+                    alt="${escapeHTML(item.title)}"
+                    data-action="change-cover"
+                    data-id="${escapeHTML(item.id)}"
+                    title="Clique para alterar a capa"
+                    style="width: 125px; height: 175px; object-fit: cover; border-radius: 12px; margin-bottom: 18px;"
+                >
+            ` : `
+                <button
+                    type="button"
+                    class="manual-cover-placeholder"
+                    data-action="change-cover"
+                    data-id="${escapeHTML(item.id)}"
+                    aria-label="Adicionar capa"
+                    title="Adicionar capa"
+                >
+                    <i class="fa-regular fa-image" aria-hidden="true"></i>
+                    <span>Adicionar capa</span>
+                </button>
+            `}
+        </div>
+
+        <div class="detail-title-row">
+            ${renderDetailField(
+                item,
+                "title",
+                "",
+                `<h2 class="detail-inline-title">${escapeHTML(item.title)}</h2>`,
+                `<input type="text" id="detailEdit-title" value="${escapeHTML(item.title)}" required aria-label="Nome da obra">`
+            )}
+            ${renderOriginalRating(item)}
+        </div>
+
+        <div class="detail-meta-row">
+            ${renderDetailField(
+                item,
+                "type",
+                "",
+                `<span class="detail-inline-type">${getTypeLabel(item.type)}</span>`,
+                `<select id="detailEdit-type" aria-label="Tipo da obra">
+                    <option value="anime" ${item.type === "anime" ? "selected" : ""}>Anime</option>
+                    <option value="manga" ${item.type === "manga" ? "selected" : ""}>Mangá</option>
+                    <option value="manhwa" ${item.type === "manhwa" ? "selected" : ""}>Manhwa</option>
+                </select>`
+            )}
+            ${renderDetailField(
+                item,
+                "level",
+                "",
+                `<span class="detail-level-badge ${item.hasLevel ? `level-${item.level}` : "level-none"}">${item.hasLevel ? `Nível ${item.level}` : "Sem nível"}</span>`,
+                `<select id="detailEdit-level" aria-label="Nível da obra">
+                    <option value="none" ${!item.hasLevel ? "selected" : ""}>Sem nível</option>
+                    ${[1, 2, 3].map(level => `
+                        <option value="${level}" ${item.hasLevel && item.level === level ? "selected" : ""}>Nível ${level}</option>
+                    `).join("")}
+                </select>`
+            )}
+        </div>
+
+        ${renderDetailField(
+            item,
+            "status",
+            "",
+            `<span class="status-badge ${getStatusClass(item.status)}">${getStatusLabel(item.status)}</span>`,
+            `<select id="detailEdit-status" aria-label="Status">
+                <option value="want" ${item.status === "want" ? "selected" : ""}>Quero começar</option>
+                <option value="reading" ${item.status === "reading" ? "selected" : ""}>Em andamento</option>
+                <option value="paused" ${item.status === "paused" ? "selected" : ""}>Pausado</option>
+                <option value="completed" ${item.status === "completed" ? "selected" : ""}>Concluído</option>
+                <option value="dropped" ${item.status === "dropped" ? "selected" : ""}>Abandonado</option>
+            </select>`
+        )}
+
+        <section class="detail-tags-section" aria-label="Tags da obra">
+            ${renderLanguageTag(item, true)}
+            ${renderTagList(item, "Sem tags")}
+            <button type="button" class="tag-add-button" data-action="tags" data-id="${escapeHTML(item.id)}"
+                aria-label="${item.tags?.length ? "Gerenciar tags" : "Adicionar tag"}"
+                title="${item.tags?.length ? "Gerenciar tags" : "Adicionar tag"}">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+            </button>
+        </section>
+
+        <h3 style="margin-top: 22px; margin-bottom: 9px; font-size: 14px;">Sinopse</h3>
+
+        ${renderDetailField(
+            item,
+            "synopsis",
+            "",
+            `<p class="detail-inline-synopsis-text">${escapeHTML(item.synopsis || "Sinopse não informada.")}</p>`,
+            `<textarea id="detailEdit-synopsis" rows="4" aria-label="Sinopse">${escapeHTML(item.synopsis || "")}</textarea>`
+        )}
+
+        <div style="margin-top: 22px;">
+            <h3 style="font-size: 14px; margin-bottom: 10px;">Meu progresso</h3>
+            <div class="detail-inline-progress" aria-label="Meu progresso">
+                ${renderDetailNumber(item, "current", item.current, `${item.type === "anime" ? "episódio" : "capítulo"} atual`)}
+                <span aria-hidden="true">/</span>
+                ${renderDetailNumber(item, "total", item.total, `total de ${unit}`)}
+                <span>${unit}</span>
+            </div>
+            <div class="progress-bar">
+                <div class="progress-fill" style="width: ${progress ?? 0}%"></div>
+            </div>
+            <p style="color: var(--pink); font-size: 11px; margin-top: 7px;">
+                ${progress !== null ? progress + "% concluído" : "Total desconhecido"}
+            </p>
+        </div>
+
+        <div class="manual-detail-fields">
+            <div class="form-field">
+                <label for="manualDetailLink">Link para assistir ou ler</label>
+                <input
+                    type="url"
+                    id="manualDetailLink"
+                    value="${escapeHTML(item.link)}"
+                    placeholder="https://..."
+                >
+            </div>
+        </div>
+
+        <div class="manual-detail-actions">
+            <button type="button" class="form-cancel" data-action="manual-cancel">Cancelar</button>
+            <button type="button" class="form-save" data-action="manual-add" data-id="${escapeHTML(item.id)}">
+                Adicionar à coleção
+            </button>
+        </div>
+    `;
+
+    modal.classList.add("active");
+    document.body.style.overflow = "hidden";
+
+    const linkInput = document.getElementById("manualDetailLink");
+    if (linkInput) {
+        linkInput.addEventListener("input", () => {
+            item.link = linkInput.value.trim();
+        });
+    }
+
+    const titleInput = document.getElementById("detailEdit-title");
+    if (titleInput) {
+        titleInput.addEventListener("input", () => {
+            item.title = titleInput.value.trim();
+        });
+        if (editingDetailItemId === item.id && editingDetailField === "title") {
+            titleInput.focus();
+            titleInput.select();
+        }
+    }
+}
+
+
+function addManualDraft(id) {
+    if (!manualDraft || manualDraft.id !== id) return;
+
+    const title = manualDraft.title.trim();
+    const linkInput = document.getElementById("manualDetailLink");
+    const link = linkInput ? linkInput.value.trim() : "";
+
+    if (!title || title === "Nova obra") {
+        showToast("Digite o nome da obra.", "error");
+        editingDetailItemId = manualDraft.id;
+        editingDetailField = "title";
+        openManualDetails(manualDraft);
+        const titleInput = document.getElementById("detailEdit-title");
+        if (titleInput) titleInput.focus();
+        return;
+    }
+
+    if (link && !/^https?:\/\/.+/i.test(link)) {
+        showToast("O link da obra precisa começar com http:// ou https://", "error");
+        if (linkInput) linkInput.focus();
+        return;
+    }
+
+    const exists = collection.some(item =>
+        item.title.trim().toLowerCase() === title.toLowerCase() &&
+        item.type === manualDraft.type
+    );
+
+    if (exists) {
+        showToast("Essa obra já está na sua coleção! ♡", "info");
+        return;
+    }
+
+    const newItem = {
+        ...manualDraft,
+        title,
+        synopsis: manualDraft.synopsis.trim() || "Sinopse não informada.",
+        link,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+    };
+
+    collection.unshift(newItem);
+    manualDraft = null;
+    editingDetailItemId = null;
+    editingDetailField = null;
+    saveCollection();
+    closeDetails();
+    renderAll();
+    showPage("library");
+    showToast("Obra adicionada à sua coleção! ♡", "success");
+}
+
+
 function openDetails(id) {
     const item = getItem(id);
 
     if (!item) return;
+    if (manualDraft && manualDraft.id === id) {
+        openManualDetails(item);
+        return;
+    }
+
+    if (editingDetailItemId !== id) {
+        editingDetailItemId = null;
+        editingDetailField = null;
+    }
 
     const modal = document.getElementById("detailsModal");
     const content = document.getElementById("detailsContent");
@@ -1480,39 +2328,119 @@ function openDetails(id) {
 
     content.innerHTML = `
         <div class="detail-cover-container">
-            <img
-                src="${escapeHTML(item.image)}"
-                alt="${escapeHTML(item.title)}"
-                style="width: 125px; height: 175px; object-fit: cover; border-radius: 12px; margin-bottom: 18px;"
-            >
+            ${item.image ? `
+                <img
+                    class="detail-cover editable-cover"
+                    src="${escapeHTML(item.image)}"
+                    alt="${escapeHTML(item.title)}"
+                    data-action="change-cover"
+                    data-id="${escapeHTML(item.id)}"
+                    title="Clique para alterar a capa"
+                    style="width: 125px; height: 175px; object-fit: cover; border-radius: 12px; margin-bottom: 18px;"
+                >
+            ` : `
+                <button
+                    type="button"
+                    class="manual-cover-placeholder"
+                    data-action="change-cover"
+                    data-id="${escapeHTML(item.id)}"
+                    aria-label="Adicionar capa"
+                    title="Adicionar capa"
+                >
+                    <i class="fa-regular fa-image" aria-hidden="true"></i>
+                    <span>Adicionar capa</span>
+                </button>
+            `}
         </div>
 
-        <h2 style="font-family: 'Playfair Display', serif; margin-bottom: 8px;">
-            ${escapeHTML(item.title)}
-        </h2>
+        <div class="detail-title-row">
+            ${renderDetailField(
+                item,
+                "title",
+                "",
+                `<h2 class="detail-inline-title">${escapeHTML(item.title)}</h2>`,
+                `<input type="text" id="detailEdit-title" value="${escapeHTML(item.title)}" required aria-label="Nome da obra">`
+            )}
+            ${renderOriginalRating(item)}
+            ${item.personalRating !== null ? `
+                <span class="detail-personal-rating" aria-label="Minha nota: ${item.personalRating} de 10">
+                    <i class="fa-solid fa-star" aria-hidden="true"></i>
+                    <span>${item.personalRating}/10</span>
+                </span>
+            ` : ""}
+        </div>
 
-        <p style="color: var(--pink); font-size: 12px; margin-bottom: 12px;">
-            ${getTypeLabel(item.type)}
-        </p>
+        <div class="detail-meta-row">
+            ${renderDetailField(
+                item,
+                "type",
+                "",
+                `<span class="detail-inline-type">${getTypeLabel(item.type)}</span>`,
+                `<select id="detailEdit-type" aria-label="Tipo da obra">
+                    <option value="anime" ${item.type === "anime" ? "selected" : ""}>Anime</option>
+                    <option value="manga" ${item.type === "manga" ? "selected" : ""}>Mangá</option>
+                    <option value="manhwa" ${item.type === "manhwa" ? "selected" : ""}>Manhwa</option>
+                </select>`
+            )}
+            ${renderDetailField(
+                item,
+                "level",
+                "",
+                `<span class="detail-level-badge ${item.hasLevel ? `level-${item.level}` : "level-none"}">${item.hasLevel ? `Nível ${item.level}` : "Sem nível"}</span>`,
+                `<select id="detailEdit-level" aria-label="Nível da obra">
+                    <option value="none" ${!item.hasLevel ? "selected" : ""}>Sem nível</option>
+                    ${[1, 2, 3].map(level => `
+                        <option value="${level}" ${item.hasLevel && item.level === level ? "selected" : ""}>Nível ${level}</option>
+                    `).join("")}
+                </select>`
+            )}
+        </div>
 
-        <span class="status-badge ${getStatusClass(item.status)}">
-            ${getStatusLabel(item.status)}
-        </span>
+        ${renderDetailField(
+            item,
+            "status",
+            "",
+            `<span class="status-badge ${getStatusClass(item.status)}">${getStatusLabel(item.status)}</span>`,
+            `<select id="detailEdit-status" aria-label="Status">
+                <option value="want" ${item.status === "want" ? "selected" : ""}>Quero começar</option>
+                <option value="reading" ${item.status === "reading" ? "selected" : ""}>Em andamento</option>
+                <option value="paused" ${item.status === "paused" ? "selected" : ""}>Pausado</option>
+                <option value="completed" ${item.status === "completed" ? "selected" : ""}>Concluído</option>
+                <option value="dropped" ${item.status === "dropped" ? "selected" : ""}>Abandonado</option>
+            </select>`
+        )}
+
+        <section class="detail-tags-section" aria-label="Tags da obra">
+            ${renderLanguageTag(item, true)}
+            ${renderTagList(item, "Sem tags")}
+            <button type="button" class="tag-add-button" data-action="tags" data-id="${escapeHTML(item.id)}"
+                aria-label="${item.tags?.length ? "Gerenciar tags" : "Adicionar tag"}"
+                title="${item.tags?.length ? "Gerenciar tags" : "Adicionar tag"}">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+            </button>
+        </section>
 
         <h3 style="margin-top: 22px; margin-bottom: 9px; font-size: 14px;">
             Sinopse
         </h3>
 
-        <p style="color: var(--text-secondary); font-size: 12px; line-height: 1.7;">
-            ${escapeHTML(item.synopsis)}
-        </p>
+        ${renderDetailField(
+            item,
+            "synopsis",
+            "",
+            `<p class="detail-inline-synopsis-text">${escapeHTML(item.synopsis || "Sinopse não informada.")}</p>`,
+            `<textarea id="detailEdit-synopsis" rows="4" aria-label="Sinopse">${escapeHTML(item.synopsis || "")}</textarea>`
+        )}
 
         <div style="margin-top: 22px;">
             <h3 style="font-size: 14px; margin-bottom: 10px;">Meu progresso</h3>
 
-            <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 9px;">
-                ${item.current} / ${item.total || "?"} ${unit}
-            </p>
+            <div class="detail-inline-progress" aria-label="Meu progresso">
+                ${renderDetailNumber(item, "current", item.current, `${item.type === "anime" ? "episódio" : "capítulo"} atual`)}
+                <span aria-hidden="true">/</span>
+                ${renderDetailNumber(item, "total", item.total, `total de ${unit}`)}
+                <span>${unit}</span>
+            </div>
 
             <div class="progress-bar">
                 <div class="progress-fill" style="width: ${progress ?? 0}%"></div>
@@ -1535,16 +2463,6 @@ function openDetails(id) {
             </button>
         </section>
 
-        <div style="margin-top: 20px;">
-            <p style="font-size: 12px; margin-bottom: 8px;">
-                Nota original: ${item.originalRating ?? "Não disponível"}
-            </p>
-
-            <p style="font-size: 12px;">
-                Nível: ${item.hasLevel ? item.level : "Sem nível"}
-            </p>
-        </div>
-
         ${item.link ? `
             <a
                 href="${escapeHTML(item.link)}"
@@ -1560,10 +2478,6 @@ function openDetails(id) {
 
             <button class="primary-button" data-action="advance" data-id="${escapeHTML(item.id)}">
                 +1 ${item.type === "anime" ? "episódio" : "capítulo"}
-            </button>
-
-            <button class="primary-button" data-action="edit" data-id="${escapeHTML(item.id)}">
-                Editar
             </button>
 
             <button class="danger-button" data-action="delete" data-id="${escapeHTML(item.id)}">
@@ -1600,6 +2514,31 @@ function openDetails(id) {
 function closeDetails() {
     document.getElementById("detailsModal").classList.remove("active");
     document.body.style.overflow = "";
+    editingDetailItemId = null;
+    editingDetailField = null;
+    manualDraft = null;
+}
+
+
+function toggleItemLanguage(id) {
+    const item = getItem(id);
+    if (!item) return;
+
+    item.language = item.language === "br"
+        ? "en"
+        : item.language === "en"
+            ? ""
+            : "br";
+
+    if (!manualDraft || manualDraft.id !== id) {
+        saveCollection();
+    }
+
+    renderAll();
+
+    if (document.getElementById("detailsModal").classList.contains("active")) {
+        openDetails(id);
+    }
 }
 
 
@@ -1861,18 +2800,8 @@ document.getElementById("clearAll").addEventListener("click", () => {
 
 /* 27. TEMA */
 
-document.getElementById("darkMode").addEventListener("change", event => {
-    const lightMode = !event.target.checked;
-
-    document.body.classList.toggle("light-mode", lightMode);
-    localStorage.setItem(THEME_KEY, lightMode ? "light" : "dark");
-});
-
-const savedTheme = localStorage.getItem(THEME_KEY);
-const useLightTheme = savedTheme === "light";
-
-document.body.classList.toggle("light-mode", useLightTheme);
-document.getElementById("darkMode").checked = !useLightTheme;
+document.body.classList.remove("light-mode");
+localStorage.removeItem("pinkshelf_theme");
 
 
 /* 28. AÇÕES DOS CARDS */
@@ -1895,9 +2824,40 @@ document.addEventListener("click", event => {
         return;
     }
 
+    if (action === "manual-cancel") {
+        closeDetails();
+        return;
+    }
+
     if (!id) return;
 
     switch (action) {
+        case "manual-add":
+            addManualDraft(id);
+            break;
+
+        case "change-cover":
+            changeCover(id);
+            break;
+
+        case "edit-detail-field":
+            editingDetailItemId = id;
+            editingDetailField = button.dataset.field;
+            openDetails(id);
+            const detailInput = document.getElementById(`detailEdit-${editingDetailField}`);
+            if (detailInput) detailInput.focus();
+            break;
+
+        case "cancel-detail-field":
+            editingDetailItemId = null;
+            editingDetailField = null;
+            openDetails(id);
+            break;
+
+        case "save-detail-field":
+            saveDetailField(id, button.dataset.field);
+            break;
+
         case "advance":
             advanceProgress(id);
             break;
@@ -1908,6 +2868,14 @@ document.addEventListener("click", event => {
 
         case "rating":
             rateItem(id);
+            break;
+
+        case "tags":
+            openTagsEditor(id);
+            break;
+
+        case "toggle-language":
+            toggleItemLanguage(id);
             break;
 
         case "edit":
@@ -1923,6 +2891,34 @@ document.addEventListener("click", event => {
             break;
 
     }
+});
+
+document.addEventListener("keydown", event => {
+    if (event.target.matches(".detail-number-input")) {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            saveDetailField(editingDetailItemId, editingDetailField);
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            const id = editingDetailItemId;
+            editingDetailItemId = null;
+            editingDetailField = null;
+            openDetails(id);
+        }
+        return;
+    }
+
+    if (event.key !== "Enter" && event.key !== " ") return;
+
+    const field = event.target.closest('[data-action="edit-detail-field"]');
+    if (!field) return;
+
+    event.preventDefault();
+    editingDetailItemId = field.dataset.id;
+    editingDetailField = field.dataset.field;
+    openDetails(field.dataset.id);
+    const detailInput = document.getElementById(`detailEdit-${editingDetailField}`);
+    if (detailInput) detailInput.focus();
 });
 
 
